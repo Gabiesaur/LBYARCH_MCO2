@@ -5,58 +5,30 @@
 #include <time.h>
 #include <windows.h>
 
+#define ITERATIONS 30
+
 // ASM converter
 extern void imgCvtGrayIntToDouble(int height, int width, uint8_t *inputImage, double *outputImageASM);
 
-void getDimensions(int *height, int *width) {
-	printf("Enter height and width: ");
-	scanf_s("%d %d", height, width);
-	while (*height <= 0 || *width <= 0) {
-		printf("Please input a valid size of image!\n");
-		printf("Enter height and width: ");
-		scanf_s("%d %d", height, width);
-	}
-}
-
 // C converter
-void imgCvtGrayIntToDoubleC(size_t size, uint8_t *inputImage, double *outputImageC) {
+void imgCvtGrayIntToDoubleC(size_t size, const uint8_t *inputImage, double *outputImageC) {
 	for (size_t i = 0; i < size; i++) {
 		outputImageC[i] = (double)inputImage[i] / 255.0;
 	}
 }
 
-// Random pixels generator
+// Random pixels generator (0-255)
 void generateRandomPixels(size_t size, uint8_t *inputImage) {
 	for (size_t i = 0; i < size; i++) {
 		inputImage[i] = (uint8_t)(rand() % 256);
 	}
 }
 
-void manualInput(int height, int width, uint8_t* inputImage) {
-	for (int i = 0; i < height; i++) {
-		printf("Row %d: ", i + 1);
-		for (int j = 0; j < width; j++) {
-			int pixel;
-			scanf_s("%d", &pixel);
-			while (pixel < 0 || pixel > 255) {
-				printf("Invalid pixel (0-255 only). Re-enter: ");
-				scanf_s("%d", &pixel);
-			}
-			inputImage[i * width + j] = (uint8_t)pixel;
-		}
-	}
-}
-
-void randomInput(size_t size, uint8_t* inputImage) {
-	generateRandomPixels(size, inputImage);
-	printf("Generated %zu random pixels.\n", size);
-}
-
 // Compare converters outputs
-size_t compareOutputs(size_t size, double *outputImageASM, double *outputImageC) {
+size_t compareOutputs(size_t size, const double *outputImageASM, const double *outputImageC) {
 	size_t mismatch = 0;
 	for (size_t i = 0; i < size; i++) {
-		if (outputImageC[i] - outputImageASM[i] != 0) {
+		if (fabs(outputImageC[i] - outputImageASM[i]) != 0) {
 			mismatch++;
 		}
 	}
@@ -64,13 +36,90 @@ size_t compareOutputs(size_t size, double *outputImageASM, double *outputImageC)
 	return mismatch;
 }
 
+// Prints a full uint8 image
+void printInput(int height, int width, const uint8_t *image) {
+	for (int i = 0; i < height; i++) {
+		for (int j = 0; j < width; j++) {
+			printf("%3u ", image[(size_t)i * (size_t)width + (size_t)j]);
+		}
+		printf("\n");
+	}
+}
+
+// Prints a full double image
+void printOutput(int height, int width, const double *image) {
+	for (int i = 0; i < height; i++) {
+		for (int j = 0; j < width; j++) {
+			printf("%.2f ", image[(size_t)i * (size_t)width + (size_t)j]);
+		}
+		printf("\n");
+	}
+}
+
+// Prints the top-left 10x10 block of a width-by-width uint8 image
+void printInputCorner(int width, const uint8_t *image) {
+	for (int i = 0; i < 10; i++) {
+		for (int j = 0; j < 10; j++) {
+			printf("%3u ", image[(size_t)i * (size_t)width + (size_t)j]);
+		}
+		printf("\n");
+	}
+}
+
+// Prints the top-left 10x10 block of a width-by-width double image
+void printOutputCorner(int width, const double *image) {
+	for (int i = 0; i < 10; i++) {
+		for (int j = 0; j < 10; j++) {
+			printf("%.2f ", image[(size_t)i * (size_t)width + (size_t)j]);
+		}
+		printf("\n");
+	}
+}
+
+// Hardcoded 3x4 spec sample
+void runSample(void) {
+	const int height = 3;
+	const int width = 4;
+	const size_t size = (size_t)height * (size_t)width;
+	const uint8_t samplePixels[12] = {
+		 64,  89, 114,  84,
+		140, 166, 191,  84,
+		216, 242,  38,  84
+	};
+
+	uint8_t *inputImage = malloc(size * sizeof(uint8_t));
+	double *outputImageASM = malloc(size * sizeof(double));
+	double *outputImageC = malloc(size * sizeof(double));
+
+	for (size_t i = 0; i < size; i++) {
+		inputImage[i] = samplePixels[i];
+	}
+
+	imgCvtGrayIntToDoubleC(size, inputImage, outputImageC);
+	imgCvtGrayIntToDouble(height, width, inputImage, outputImageASM);
+
+	printf("=== Spec Sample (%d x %d) ===\n", height, width);
+	printf("Input:\n");
+	printInput(height, width, inputImage);
+	printf("\nOutput (ASM):\n");
+	printOutput(height, width, outputImageASM);
+	printf("\nOutput (C):\n");
+	printOutput(height, width, outputImageC);
+	printf("\n");
+	compareOutputs(size, outputImageASM, outputImageC);
+
+	free(inputImage);
+	free(outputImageASM);
+	free(outputImageC);
+}
+
+// Times ASM and C for 10x10, 100x100, 1000x1000 and prints first 10x10 block
 void getAverageTime(void) {
-	int iterations = 30;  // Change this if you want a different amount of runs
 	int sizes[] = { 10, 100, 1000 };
 	LARGE_INTEGER freq, start, end;
 	QueryPerformanceFrequency(&freq);
 
-	printf("\n--- Average time (%d iterations per size) ---\n", iterations);
+	printf("\n=== Average Time (%d iterations per size) ===\n", ITERATIONS);
 
 	for (int i = 0; i < 3; i++) {
 		int n = sizes[i];
@@ -82,130 +131,56 @@ void getAverageTime(void) {
 
 		generateRandomPixels(size, inputImage);
 
-		// Time x86-64 ASM
+		// Untimed warm-up calls so cold cache does not skew run 1
+		imgCvtGrayIntToDouble(n, n, inputImage, outputImageASM);
+		imgCvtGrayIntToDoubleC(size, inputImage, outputImageC);
+
+		// Time x86-64 ASM only
 		double asmTime = 0.0;
-		for (int k = 0; k < iterations; k++) {
+		for (int k = 0; k < ITERATIONS; k++) {
 			QueryPerformanceCounter(&start);
 			imgCvtGrayIntToDouble(n, n, inputImage, outputImageASM);
 			QueryPerformanceCounter(&end);
 			asmTime += (double)(end.QuadPart - start.QuadPart) * 1000.0 / (double)freq.QuadPart;
 		}
 
-		// Time C
+		// Time C separately for comparison
 		double cTime = 0.0;
-		for (int k = 0; k < iterations; k++) {
+		for (int k = 0; k < ITERATIONS; k++) {
 			QueryPerformanceCounter(&start);
 			imgCvtGrayIntToDoubleC(size, inputImage, outputImageC);
 			QueryPerformanceCounter(&end);
 			cTime += (double)(end.QuadPart - start.QuadPart) * 1000.0 / (double)freq.QuadPart;
 		}
 
-		printf("\nSize %d x %d\n", n, n);
-		printf("  ASM average: %.6f ms\n", asmTime / iterations);
-		printf("  C   average: %.6f ms\n", cTime / iterations);
-		printf("  ");
-		compareOutputs(size, outputImageC, outputImageASM);
+		double avgAsmMs = asmTime / ITERATIONS;
+		double avgCMs = cTime / ITERATIONS;
+
+		printf("\n--- Size %d x %d ---\n", n, n);
+		printf("  ASM average: %.6f ms (%.3f us)\n", avgAsmMs, avgAsmMs * 1000.0);
+		printf("  C   average: %.6f ms (%.3f us)\n", avgCMs, avgCMs * 1000.0);
+
+		printf("\nFirst 10x10 input pixels:\n");
+		printInputCorner(n, inputImage);
+		printf("\nFirst 10x10 output (ASM):\n");
+		printOutputCorner(n, outputImageASM);
+		printf("\nFirst 10x10 output (C):\n");
+		printOutputCorner(n, outputImageC);
+
+		printf("\n");
+		compareOutputs(size, outputImageASM, outputImageC);
 
 		free(inputImage);
-		free(outputImageC);
 		free(outputImageASM);
+		free(outputImageC);
 	}
 }
 
-void printInput(int height, int width, uint8_t *image) {
-	for (int i = 0; i < height; i++) {
-		for (int j = 0; j < width; j++) {
-			printf("%3u ", image[i * width + j]);
-		}
-		printf("\n");
-	}
-}
+int main(void) {
+	srand((unsigned int)time(NULL)); // Seed randomizer once
 
-void printOutput(int height, int width, double *image) {
-	for (int i = 0; i < height; i++) {
-		for (int j = 0; j < width; j++) {
-			printf("%.2f ", image[i * width + j]);
-		}
-		printf("\n");
-	}
-}
+	runSample();
+	getAverageTime();
 
-void convert(int height, int width, uint8_t *inputImage) {
-	size_t size = (size_t)height * (size_t)width;
-	double* outputImageASM = malloc(size * sizeof(double));
-	double* outputImageC = malloc(size * sizeof(double));
-
-	imgCvtGrayIntToDoubleC(size, inputImage, outputImageC);
-	imgCvtGrayIntToDouble(height, width, inputImage, outputImageASM);
-
-	printf("\nImage dimensions: %d x %d\n", height, width);
-	if (size <= 100) { // avoid flooding the console on big images
-		printf("Input:\n");
-		printInput(height, width, inputImage);
-		printf("\nOutput (ASM):\n");
-		printOutput(height, width, outputImageASM);
-		printf("\nOutput (C):\n");
-		printOutput(height, width, outputImageC);
-	}
-	else {
-		printf("Image too large to print.\n");
-	}
-	printf("\n");
-	compareOutputs(size, outputImageASM, outputImageC);
-
-	free(outputImageASM);
-	free(outputImageC);
-}
-
-void runImage(BOOL random) {
-	int height, width;
-	getDimensions(&height, &width);
-
-	size_t size = (size_t)height * (size_t)width;
-	uint8_t* inputImage = malloc(size * sizeof(uint8_t));
-
-	if (random) {
-		randomInput(size, inputImage);
-	}
-	else {
-		manualInput(height, width, inputImage);
-	}
-
-	convert(height, width, inputImage);
-	free(inputImage);
-}
-
-int getChoice(void) {
-	int choice;
-	printf("\nChoose method:\n");
-	printf("1. Manual input\n");
-	printf("2. Random values (0-255)\n");
-	printf("3. Get average times\n");
-	printf("0. Exit\n");
-	printf("Please enter your choice: ");
-	scanf_s("%d", &choice);
-	while (choice < 0 || choice > 3) {
-		printf("Invalid choice! Enter 0, 1, 2, or 3: ");
-		scanf_s("%d", &choice);
-	}
-	return choice;
-}
-
-int main() {
-	srand((unsigned int)time(NULL)); // Initiate randomizer
-
-	int choice = getChoice();
-	while (choice != 0) {
-		if (choice == 1) {
-			runImage(FALSE);
-		}
-		else if (choice == 2) {
-			runImage(TRUE);
-		}
-		else {
-			getAverageTime();
-		}
-		choice = getChoice();
-	}
 	return 0;
 }
